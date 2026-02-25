@@ -734,18 +734,22 @@ async function onEmployeeListClick(event) {
   }
 
   if (action === "delete-employee") {
-    const ok = window.confirm(`确认删除员工“${row.name}”？\\n删除后不可恢复。`);
+    const ok = window.confirm(
+      `确认删除员工“${row.name}”？\\n会同时删除该员工的全部记账记录，且不可恢复。`
+    );
     if (!ok) return;
-    const { error } = await sb.from("employees").delete().eq("id", id);
-    if (error) {
-      if (error.code === "23503") {
-        showMessage("删除失败：该员工已有记账记录，请先删除记账记录或仅停用。", true);
-      } else {
-        showMessage(`删除员工失败: ${error.message}`, true);
-      }
+    const { error: deleteEntryError } = await sb.from("piecework_entries").delete().eq("employee_id", id);
+    if (deleteEntryError) {
+      showMessage(`删除员工失败: ${deleteEntryError.message}`, true);
+      return;
+    }
+    const { error: deleteEmployeeError } = await sb.from("employees").delete().eq("id", id);
+    if (deleteEmployeeError) {
+      showMessage(`删除员工失败: ${deleteEmployeeError.message}`, true);
       return;
     }
     await refreshBaseData();
+    await refreshCurrentQueryResult();
     showMessage("员工已删除");
   }
 }
@@ -802,18 +806,22 @@ async function onStyleListClick(event) {
   }
 
   if (action === "delete-style") {
-    const ok = window.confirm(`确认删除款式“${row.name}”？\\n删除后不可恢复。`);
+    const ok = window.confirm(
+      `确认删除款式“${row.name}”？\\n会同时删除该款式的全部记账记录，且不可恢复。`
+    );
     if (!ok) return;
-    const { error } = await sb.from("styles").delete().eq("id", id);
-    if (error) {
-      if (error.code === "23503") {
-        showMessage("删除失败：该款式已有记账记录，请先删除记账记录或仅停用。", true);
-      } else {
-        showMessage(`删除款式失败: ${error.message}`, true);
-      }
+    const { error: deleteEntryError } = await sb.from("piecework_entries").delete().eq("style_id", id);
+    if (deleteEntryError) {
+      showMessage(`删除款式失败: ${deleteEntryError.message}`, true);
+      return;
+    }
+    const { error: deleteStyleError } = await sb.from("styles").delete().eq("id", id);
+    if (deleteStyleError) {
+      showMessage(`删除款式失败: ${deleteStyleError.message}`, true);
       return;
     }
     await refreshBaseData();
+    await refreshCurrentQueryResult();
     showMessage("款式已删除");
   }
 }
