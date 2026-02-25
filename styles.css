@@ -112,6 +112,12 @@ button.danger {
   color: var(--danger);
 }
 
+.mini-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
 .inline-form {
   display: grid;
   gap: 8px;

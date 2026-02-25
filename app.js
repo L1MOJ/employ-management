@@ -281,6 +281,7 @@ function renderEmployeeList() {
           <button class="${r.is_active ? "danger" : "secondary"}" data-action="toggle-employee" data-id="${r.id}">
             ${r.is_active ? "停用" : "启用"}
           </button>
+          <button class="danger" data-action="delete-employee" data-id="${r.id}">删除</button>
         </div>
       </div>
     `
@@ -309,6 +310,7 @@ function renderStyleList() {
           <button class="${r.is_active ? "danger" : "secondary"}" data-action="toggle-style" data-id="${r.id}">
             ${r.is_active ? "停用" : "启用"}
           </button>
+          <button class="danger" data-action="delete-style" data-id="${r.id}">删除</button>
         </div>
       </div>
     `
@@ -497,7 +499,9 @@ function renderQueryResult(rows, employeeName, startDate, endDate, periodLabel) 
     } else {
       grouped.set(key, {
         work_date: r.work_date,
+        employee_id: r.employee?.id || "",
         employee_name: r.employee?.name || "",
+        style_id: r.style?.id || "",
         style_name: r.style?.name || "",
         unit_price: r.style?.unit_price ?? null,
         quantity: Number(r.quantity)
@@ -527,7 +531,9 @@ function renderQueryResult(rows, employeeName, startDate, endDate, periodLabel) 
 
     return {
       work_date: r.work_date,
+      employee_id: r.employee_id,
       employee_name: r.employee_name,
+      style_id: r.style_id,
       style_name: r.style_name,
       unit_price: unitPrice,
       quantity: r.quantity,
@@ -565,6 +571,7 @@ function renderQueryResult(rows, employeeName, startDate, endDate, periodLabel) 
       <td>${r.unit_price === null ? "待定" : currency(r.unit_price)}</td>
       <td>${r.quantity}</td>
       <td>${r.total_wage === null ? "待定" : currency(r.total_wage)}</td>
+      <td><button class="danger mini-btn" data-action="delete-entry" data-date="${r.work_date}" data-employee-id="${r.employee_id}" data-style-id="${r.style_id}">删除</button></td>
     </tr>
   `
     )
@@ -580,6 +587,7 @@ function renderQueryResult(rows, employeeName, startDate, endDate, periodLabel) 
           <th>工价(元/件)</th>
           <th>件数</th>
           <th>总工钱(元)</th>
+          <th>操作</th>
         </tr>
       </thead>
       <tbody>${html}</tbody>
@@ -724,6 +732,22 @@ async function onEmployeeListClick(event) {
     await refreshBaseData();
     showMessage("员工姓名已更新");
   }
+
+  if (action === "delete-employee") {
+    const ok = window.confirm(`确认删除员工“${row.name}”？\\n删除后不可恢复。`);
+    if (!ok) return;
+    const { error } = await sb.from("employees").delete().eq("id", id);
+    if (error) {
+      if (error.code === "23503") {
+        showMessage("删除失败：该员工已有记账记录，请先删除记账记录或仅停用。", true);
+      } else {
+        showMessage(`删除员工失败: ${error.message}`, true);
+      }
+      return;
+    }
+    await refreshBaseData();
+    showMessage("员工已删除");
+  }
 }
 
 async function onStyleListClick(event) {
@@ -776,6 +800,73 @@ async function onStyleListClick(event) {
     await refreshBaseData();
     showMessage("工价已更新，历史会自动重算");
   }
+
+  if (action === "delete-style") {
+    const ok = window.confirm(`确认删除款式“${row.name}”？\\n删除后不可恢复。`);
+    if (!ok) return;
+    const { error } = await sb.from("styles").delete().eq("id", id);
+    if (error) {
+      if (error.code === "23503") {
+        showMessage("删除失败：该款式已有记账记录，请先删除记账记录或仅停用。", true);
+      } else {
+        showMessage(`删除款式失败: ${error.message}`, true);
+      }
+      return;
+    }
+    await refreshBaseData();
+    showMessage("款式已删除");
+  }
+}
+
+async function refreshCurrentQueryResult() {
+  if (!lastQueryMeta) return;
+
+  const { startDate, endDate, periodLabel, employeeName } = lastQueryMeta;
+  if (employeeName === "全部员工") {
+    const { data, error } = await fetchEntries({ startDate, endDate });
+    if (!error) {
+      renderQueryResult(data || [], "全部员工", startDate, endDate, periodLabel);
+    }
+    return;
+  }
+
+  const employee_id = queryEmployeeEl.value;
+  if (!employee_id) return;
+  const selectedEmployee = employees.find((x) => x.id === employee_id);
+  const { data, error } = await fetchEntries({ employee_id, startDate, endDate });
+  if (!error) {
+    renderQueryResult(data || [], selectedEmployee?.name || "", startDate, endDate, periodLabel);
+  }
+}
+
+async function onQueryResultClick(event) {
+  const btn = event.target.closest("button");
+  if (!btn) return;
+  const action = btn.dataset.action;
+  if (action !== "delete-entry") return;
+
+  const work_date = btn.dataset.date;
+  const employee_id = btn.dataset.employeeId;
+  const style_id = btn.dataset.styleId;
+  if (!work_date || !employee_id || !style_id) return;
+
+  const ok = window.confirm("确认删除这条记账记录？\\n（同日期同员工同款式会一起删除）");
+  if (!ok) return;
+
+  const { error } = await sb
+    .from("piecework_entries")
+    .delete()
+    .eq("work_date", work_date)
+    .eq("employee_id", employee_id)
+    .eq("style_id", style_id);
+
+  if (error) {
+    showMessage(`删除记账失败: ${error.message}`, true);
+    return;
+  }
+
+  await refreshCurrentQueryResult();
+  showMessage("记账记录已删除");
 }
 
 function bindEvents() {
@@ -791,6 +882,7 @@ function bindEvents() {
 
   employeeListEl.addEventListener("click", onEmployeeListClick);
   styleListEl.addEventListener("click", onStyleListClick);
+  queryResultEl.addEventListener("click", onQueryResultClick);
   entryEmployeeEl.addEventListener("change", saveEntryContext);
   entryDateEl.addEventListener("change", saveEntryContext);
   queryModeEl.addEventListener("change", updateQueryModeUI);
